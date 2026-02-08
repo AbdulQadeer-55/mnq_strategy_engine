@@ -12,7 +12,7 @@ store = client.timeseries.get_range(
     dataset=dataset,
     schema=schema,
     symbols=[symbol],
-    stype_in="continuous",        # <--- this line is required
+    stype_in="continuous",
     start="2022-01-03T00:00:00",
     end="2022-01-04T00:00:00",
 )

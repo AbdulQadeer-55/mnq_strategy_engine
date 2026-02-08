@@ -5,14 +5,12 @@ from typing import Optional, Tuple, List
 import pandas as pd
 
 
-# Common timestamp column names seen in market data exports
 CANDIDATE_TIME_COLS = [
     "Time", "time", "Timestamp", "timestamp",
     "Datetime", "datetime", "DateTime", "DATE_TIME",
     "Date", "date",
 ]
 
-# If date+time are split across columns, we try these pairings (in order)
 CANDIDATE_DATE_TIME_PAIRS = [
     ("Date", "Time"),
     ("date", "time"),
@@ -23,11 +21,9 @@ CANDIDATE_DATE_TIME_PAIRS = [
 
 
 def sniff_sep(path: str) -> str:
-    """Try common separators and return the best match."""
     for sep in [",", ";", "\t", "|"]:
         try:
             df = pd.read_csv(path, sep=sep, nrows=5)
-            # dxFeed and most OHLCV files will have multiple columns
             if df.shape[1] >= 5:
                 return sep
         except Exception:
@@ -36,10 +32,8 @@ def sniff_sep(path: str) -> str:
 
 
 def _try_parse_datetime_series(s: pd.Series) -> Optional[pd.Series]:
-    """Try to parse a datetime series robustly; return parsed series or None."""
     try:
         parsed = pd.to_datetime(s, errors="coerce", utc=False)
-        # If too many NaT, treat as failure
         if parsed.notna().mean() < 0.80:
             return None
         return parsed
@@ -48,22 +42,14 @@ def _try_parse_datetime_series(s: pd.Series) -> Optional[pd.Series]:
 
 
 def find_time_column(df: pd.DataFrame) -> Optional[str]:
-    """
-    Identify the timestamp column.
-    IMPORTANT: We only auto-parse *string/object* columns to avoid
-    selecting numeric columns like Close/Open which pandas interprets as epoch.
-    """
     cols = list(df.columns)
 
-    # 1) Exact name match first
     for c in cols:
         if c.strip() in CANDIDATE_TIME_COLS:
-            # Validate it's parseable
             parsed = _try_parse_datetime_series(df[c].astype(str))
             if parsed is not None:
                 return c
 
-    # 2) Try split Date + Time columns
     for dcol, tcol in CANDIDATE_DATE_TIME_PAIRS:
         if dcol in cols and tcol in cols:
             combined = (df[dcol].astype(str).str.strip() + " " + df[tcol].astype(str).str.strip())
@@ -71,7 +57,6 @@ def find_time_column(df: pd.DataFrame) -> Optional[str]:
             if parsed is not None:
                 return f"{dcol}+{tcol}"
 
-    # 3) Fallback: scan ONLY object/string-like columns
     obj_cols = [c for c in cols if df[c].dtype == "object"]
     for c in obj_cols:
         parsed = _try_parse_datetime_series(df[c].astype(str))
@@ -86,14 +71,8 @@ def extract_start_end(
     sep: str,
     time_col_spec: str,
 ) -> Tuple[pd.Timestamp, pd.Timestamp]:
-    """
-    Extract start and end timestamps using head+tail reads.
-    time_col_spec can be "Time" or "Date+Time" indicator like "Date+Time".
-    """
-    # Read small head chunk
     head = pd.read_csv(file_path, sep=sep, nrows=500)
 
-    # Determine how to build datetime series
     def get_dt(df: pd.DataFrame) -> pd.Series:
         if "+" in time_col_spec:
             dcol, tcol = time_col_spec.split("+", 1)
@@ -108,7 +87,6 @@ def extract_start_end(
     if head_dt.empty:
         raise ValueError("Could not parse datetime from head rows.")
 
-    # Read tail efficiently with chunks, keep only last chunk
     last_chunk = None
     for chunk in pd.read_csv(file_path, sep=sep, chunksize=200000):
         last_chunk = chunk
@@ -140,7 +118,6 @@ def main() -> None:
         sep = sniff_sep(f)
         print(f"  > Detected sep: {repr(sep)}")
 
-        # Read some rows to inspect columns/types
         df_preview = pd.read_csv(f, sep=sep, nrows=50)
         cols = list(df_preview.columns)
         print(f"  > Columns ({len(cols)}): {cols}")
@@ -154,7 +131,6 @@ def main() -> None:
 
         print(f"  > Detected time column: {time_col_spec}")
 
-        # Start/end
         try:
             t0, t1 = extract_start_end(f, sep, time_col_spec)
             print(f"  > Start Date: {t0}")
@@ -165,9 +141,7 @@ def main() -> None:
             print("-" * 80)
             continue
 
-        # Print a tiny sample of the datetime + OHLC-like columns for sanity
         sample_cols = cols[:]
-        # show at most 8 columns in the sample printout
         sample_cols = sample_cols[:8]
         print("  > Sample rows (first 2):")
         print(df_preview[sample_cols].head(2).to_string(index=False))
@@ -184,7 +158,6 @@ def main() -> None:
             "columns": cols,
         })
 
-    # Summary: what you have + what you still need
     if inventory:
         print("\n==================== INVENTORY SUMMARY ====================")
         for item in inventory:
